@@ -42,7 +42,7 @@ namespace Authio.Tests
             Assert.DoesNotContain("session_id", req.Body);
             Assert.Equal("Bearer pk_test_ok", req.Headers["Authorization"]);
             Assert.Equal("proj_1", req.Headers["X-Authio-Project"]);
-            Assert.Equal("unity/0.1.1", req.Headers["X-Authio-SDK"]);
+            Assert.Equal("unity/0.2.0", req.Headers["X-Authio-SDK"]);
             Assert.StartsWith("authio-unity/", req.Headers["User-Agent"]);
         }
 
