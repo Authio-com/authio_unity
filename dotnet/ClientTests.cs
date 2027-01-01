@@ -42,7 +42,7 @@ namespace Authio.Tests
             Assert.DoesNotContain("session_id", req.Body);
             Assert.Equal("Bearer pk_test_ok", req.Headers["Authorization"]);
             Assert.Equal("proj_1", req.Headers["X-Authio-Project"]);
-            Assert.Equal("unity/0.1.1", req.Headers["X-Authio-SDK"]);
+            Assert.Equal("unity/0.2.0", req.Headers["X-Authio-SDK"]);
             Assert.StartsWith("authio-unity/", req.Headers["User-Agent"]);
         }
 
@@ -110,20 +110,46 @@ namespace Authio.Tests
             var transport = new FakeTransport();
             transport.Enqueue(200, Envelope);
             var client = Client("pk_test_ok", "proj_1", transport);
-            var session = await client.CompleteCallbackAsync("mygame://auth?token=ml_1", null);
+            var pending = new AuthioPending { RedirectUri = "mygame://auth", ClientStateNonce = "nonce_a" };
+            var session = await client.CompleteCallbackAsync(
+                "mygame://auth?token=ml_1&client_state_nonce=nonce_a", pending);
             Assert.Equal("usr_1", session.UserId);
             Assert.Equal("https://identity.authio.com/v1/auth/magic-link/callback?token=ml_1", transport.Last.Url);
             Assert.Equal("{}", transport.Last.Body);
         }
 
         [Fact]
-        public async Task LegacyTokenQueryDoesNotHitTheNetwork()
+        public async Task MagicLinkTokenWithoutMatchingSignInDoesNotHitTheNetwork()
         {
             var transport = new FakeTransport();
             var client = Client("pk_test_ok", "proj_1", transport);
-            var session = await client.CompleteCallbackAsync(
-                "mygame://auth?session_id=ses_9&access_token=at_9&refresh_token=rt_9&expires_at=2099-01-01T00%3A00%3A00Z",
-                null);
+            var pending = new AuthioPending { RedirectUri = "mygame://auth", ClientStateNonce = "nonce_a" };
+
+            var none = await Assert.ThrowsAsync<AuthioException>(() =>
+                client.CompleteCallbackAsync("mygame://auth?token=ml_1", null));
+            Assert.Equal("invalid_handoff", none.Code);
+
+            var wrong = await Assert.ThrowsAsync<AuthioException>(() =>
+                client.CompleteCallbackAsync("mygame://auth?token=ml_1&client_state_nonce=nonce_b", pending));
+            Assert.Equal("invalid_handoff", wrong.Code);
+
+            Assert.Empty(transport.Requests);
+        }
+
+        [Fact]
+        public async Task LegacyTokenQueryRequiresTheSameSignInNonce()
+        {
+            var transport = new FakeTransport();
+            var client = Client("pk_test_ok", "proj_1", transport);
+            const string legacy =
+                "mygame://auth?session_id=ses_9&access_token=at_9&refresh_token=rt_9&expires_at=2099-01-01T00%3A00%3A00Z";
+
+            var none = await Assert.ThrowsAsync<AuthioException>(() => client.CompleteCallbackAsync(legacy, null));
+            Assert.Equal("invalid_handoff", none.Code);
+            Assert.Empty(transport.Requests);
+
+            var pending = new AuthioPending { RedirectUri = "mygame://auth", ClientStateNonce = "nonce_a" };
+            var session = await client.CompleteCallbackAsync(legacy + "&client_state_nonce=nonce_a", pending);
             Assert.Equal("ses_9", session.SessionId);
             Assert.Equal("at_9", session.AccessToken);
             Assert.Equal("rt_9", session.RefreshToken);

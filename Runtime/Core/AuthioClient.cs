@@ -14,7 +14,7 @@ namespace Authio
     /// </summary>
     public sealed class AuthioClient
     {
-        public const string Version = "0.1.1";
+        public const string Version = "0.2.0";
         public const string DefaultApiUrl = "https://identity.authio.com";
 
         static readonly Regex ProviderPattern = new Regex(
@@ -156,7 +156,10 @@ namespace Authio
         /// browser redirect), a magic-link <c>token</c>, or a legacy
         /// <c>access_token</c> query. <paramref name="pending"/> is the value
         /// returned when the flow started; it supplies the registered redirect
-        /// URI and the nonce check.
+        /// URI and the nonce check. A <c>token</c> or <c>access_token</c> is
+        /// only accepted when <paramref name="pending"/> exists and the callback
+        /// echoes its <c>client_state_nonce</c>, so a link that this app did not
+        /// start cannot sign the player in.
         /// </summary>
         public async Task<AuthioSession> CompleteCallbackAsync(
             string callbackUrl,
@@ -189,6 +192,7 @@ namespace Authio
             if (query.TryGetValue("token", out token) && !string.IsNullOrEmpty(token)
                 && !(query.TryGetValue("code", out code) && !string.IsNullOrEmpty(code)))
             {
+                RequireStartedSignIn(pending, query);
                 return await ConsumeMagicLinkAsync(token, cancellationToken).ConfigureAwait(false);
             }
 
@@ -216,6 +220,7 @@ namespace Authio
             if (query.TryGetValue("access_token", out access) && query.TryGetValue("session_id", out sessionId)
                 && !string.IsNullOrEmpty(access) && !string.IsNullOrEmpty(sessionId))
             {
+                RequireStartedSignIn(pending, query);
                 string refresh;
                 string expires;
                 query.TryGetValue("refresh_token", out refresh);
@@ -232,6 +237,20 @@ namespace Authio
             throw new AuthioException(
                 "Callback URL has no code, token, or session.",
                 "invalid_callback_url");
+        }
+
+        static void RequireStartedSignIn(AuthioPending pending, IDictionary<string, string> query)
+        {
+            string nonce;
+            query.TryGetValue("client_state_nonce", out nonce);
+            if (pending == null
+                || string.IsNullOrEmpty(pending.ClientStateNonce)
+                || !AuthioNonce.EqualsConstantTime(pending.ClientStateNonce, nonce ?? ""))
+            {
+                throw new AuthioException(
+                    "This link does not match a sign-in this app started.",
+                    "invalid_handoff");
+            }
         }
 
         public Task<AuthioSession> ExchangeHandoffAsync(
