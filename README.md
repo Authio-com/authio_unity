@@ -59,6 +59,8 @@ authio.BeginOAuth(AuthioProviders.Google, "mygame://auth");
 
 When the browser returns to `mygame://auth?code=…&client_state_nonce=…`, `AuthioDeepLink` exchanges the one-time code at `POST /v1/auth/session-handoff/exchange` and stores the session. The nonce must match the value minted when the flow started. A mismatched `state` is rejected before any request.
 
+A magic-link `token` or a legacy `access_token` link is accepted only when it echoes the `client_state_nonce` of a pending sign-in that this app saved. A link with no matching pending sign-in is rejected before any request. Links requested on another device or on the web will not complete in the game.
+
 `SignedIn` fires with an `AuthioSession`. `OrgId` is null until the player picks an organization:
 
 ```csharp
